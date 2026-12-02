@@ -22,7 +22,7 @@ const stickers = frames.flatMap(([normal, right, down]) =>
 const stickerIndex = new Map(stickers.map(({ normal, position }, i) =>
   [normal.join(",") + "/" + position.join(","), i]));
 
-function makeView(rotate) {
+function makeView(rotate, reflected = false) {
   const toNewIndex = stickers.map(({ normal, position }) =>
     stickerIndex.get(rotate(normal).join(",") + "/" + rotate(position).join(",")));
   const toNewFace = new Map();
@@ -39,7 +39,10 @@ function makeView(rotate) {
       return turned.join("");
     },
     moves(moves) {
-      return moves.map(move => toOldFace.get(move[0]) + move.slice(1));
+      return moves.map(move => {
+        const suffix = !reflected || move.endsWith("2") ? move.slice(1) : move.length === 1 ? "'" : "";
+        return toOldFace.get(move[0]) + suffix;
+      });
     }
   };
 }
@@ -53,7 +56,13 @@ const views = [
   ([x, y, z]) => [x, z, -y],
   ([x, y, z]) => [-x, -y, z],
   ([x, y, z]) => [y, -x, z]
-].map(makeView);
+].map(rotate => makeView(rotate));
+
+const reflectedViews = [
+  ([x, y, z]) => [-x, y, z],
+  ([x, y, z]) => [x, -y, z],
+  ([x, y, z]) => [z, y, x]
+].map(rotate => makeView(rotate, true));
 
 // A physical face turn moves the stickers on one layer. The labels keep their
 // colors, unlike the whole-cube views above, which rename the centers too.
@@ -213,6 +222,43 @@ for (const [left, right] of windows) {
     if (segment.best.length >= section.length) continue;
     const moves = reduceMoves([...puzzle.best.slice(0, left), ...segment.best, ...puzzle.best.slice(end)]);
     if (moves.length < puzzle.best.length) puzzle.best = moves;
+  }
+}
+// Anchor both ends of a candidate. For cube S and outer turns p and q,
+// solving q S p gives a middle M with S p M q = identity.
+const possibleTurns = firstTurns.map(t => t.move);
+const estimate = new min2phase.Search();
+for (const puzzle of puzzles) {
+  if (puzzle.best.length <= 13) continue;
+  const scramble = inverse(puzzle.best).join(" ");
+  const choices = [];
+  for (let i = 0; i < possibleTurns.length; i++) {
+    for (let j = 0; j < possibleTurns.length; j++) {
+      const p = possibleTurns[i], q = possibleTurns[j];
+      const start = min2phase.fromScramble(q + " " + scramble + " " + p);
+      const view = (i + j) % 2 ? reflectedViews[(i + 2 * j) % 3] : views[(i + j) % views.length];
+      const facelets = view.cube(start);
+      estimate.verify(facelets);
+      estimate.initSearch();
+      const distances = estimate.urfCoordCube.map(node => node.prun).sort((a, b) => a - b);
+      const priority = distances[0] * 12 + distances[1] * 4 + distances[2];
+      choices.push({p, q, view, facelets, priority});
+    }
+  }
+  choices.sort((a, b) => a.priority - b.priority);
+  for (let i = 0; i < choices.length; i++) {
+    const {p, q, view, facelets} = choices[i];
+    const nodes = i < 24 ? 24000 : i < 96 ? 7200 : 1600;
+    const search = new MeteredSearch(nodes);
+    try {
+      search.solution(facelets, puzzle.best.length - 2, 1e9, 1e9);
+    } catch (error) {
+      if (error !== stop) throw error;
+    }
+    if (search.shortest !== null) {
+      const result = reduceMoves([p, ...view.moves(tokens(search.shortest)), q]);
+      if (result.length < puzzle.best.length) puzzle.best = result;
+    }
   }
 }
 for (const puzzle of puzzles) {
