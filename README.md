@@ -1,6 +1,6 @@
 # Cube Search Views
 
-This is Lycheen Data Studio's Codex entry for the make.fun Rubik's Cube solver competition. The solver first finds a valid two-phase solution for every puzzle. It searches for shorter solutions under eight cube orientations, then tries each of the eighteen possible opening turns on the longest solutions. A fixed count of search calls makes the output reproducible. [Competition and input specification](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
+This is Lycheen Data Studio's Codex entry for the make.fun Rubik's Cube solver competition. The solver first finds a valid two-phase solution for every puzzle. It searches under eight cube orientations, then tries all eighteen choices of face and turn on the longest solutions, alternating between the original and inverse cube. It also solves segments of an existing path separately and combines turns of the same face across a segment boundary, allowing intervening turns of the opposite face to commute. A fixed count of search calls makes the output reproducible. [Competition and input specification](https://make.fun/bounty/rubiks-cube-solver-01-run-20261129)
 
 Run `node main.ts` with Node.js 24 or later. By default, the solver reads one `/input/<id>/cube.txt` per instance and writes the moves in Singmaster notation to `/output/<id>/solution.txt`. For a local run, set `MAKEFUN_INPUT_DIR` and `MAKEFUN_OUTPUT_DIR` to the corresponding directories.
 

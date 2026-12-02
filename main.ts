@@ -118,17 +118,48 @@ function tokens(text) {
   return text.trim() ? text.trim().split(/\s+/) : [];
 }
 
-function improve(item, view, nodes, firstTurn) {
+function inverse(moves) {
+  return moves.slice().reverse().map(move => {
+    if (move.endsWith("2")) return move;
+    return move.length === 1 ? move + "'" : move[0];
+  });
+}
+
+// Adjacent turns on opposite faces commute. Keep at most one turn on each
+// face in a run about a common axis, including across the ends of a splice.
+function reduceMoves(moves) {
+  const result = [];
+  const suffix = ["", "", "2", "'"];
+  const power = value => value.length === 1 ? 1 : value[1] === "2" ? 2 : 3;
+  for (const move of moves) {
+    const face = move[0];
+    const axis = faces.indexOf(face) % 3;
+    let pos = result.length - 1;
+    while (pos >= 0 && faces.indexOf(result[pos][0]) % 3 === axis && result[pos][0] !== face) pos--;
+    if (pos < 0 || result[pos][0] !== face) {
+      result.push(move);
+      continue;
+    }
+    const sum = (power(result[pos]) + power(move)) % 4;
+    if (sum === 0) result.splice(pos, 1);
+    else result[pos] = face + suffix[sum];
+  }
+  return result;
+}
+
+function improve(item, view, nodes, firstTurn, backwards = false) {
   const search = new MeteredSearch(nodes);
   const prefix = firstTurn ? [firstTurn.move] : [];
-  const facelets = firstTurn ? firstTurn.apply(item.facelets) : item.facelets;
+  const start = backwards ? item.inverseFacelets : item.facelets;
+  const facelets = firstTurn ? firstTurn.apply(start) : start;
   try {
-    search.solution(view.cube(facelets), Math.min(18, item.best.length - 1) - prefix.length, 1e9, 1e9);
+    search.solution(view.cube(facelets), item.best.length - 1 - prefix.length, 1e9, 1e9);
   } catch (error) {
     if (error !== stop) throw error;
   }
   if (search.shortest !== null) {
-    const moves = prefix.concat(view.moves(tokens(search.shortest)));
+    const found = reduceMoves(prefix.concat(view.moves(tokens(search.shortest))));
+    const moves = backwards ? inverse(found) : found;
     if (moves.length < item.best.length) item.best = moves;
   }
   return nodes - Math.max(0, search.remaining);
@@ -142,12 +173,12 @@ const puzzles = readdirSync(input, { withFileTypes: true })
   .map(id => {
     const facelets = readFileSync(join(input, id, "cube.txt"), "utf8").trim();
     const best = tokens(min2phase.solve(facelets));
-    return { id, facelets, best };
+    return { id, facelets, best, inverseFacelets: min2phase.fromScramble(best.join(" ")) };
   });
 
 // Establish a valid solution for each cube before spending the remaining
 // effort on shorter solutions. Longer incumbents get a larger share.
-let remaining = 46000000;
+let remaining = 39500000;
 for (const view of views) {
   for (const puzzle of puzzles) {
     if (puzzle.best.length <= 14 || remaining <= 0) continue;
@@ -163,7 +194,25 @@ for (let index = 0; index < firstTurns.length && remaining > 0; index++) {
   for (const puzzle of difficult) {
     if (remaining <= 0) break;
     const nodes = 140000 + 100000 * Math.max(0, puzzle.best.length - 16);
-    remaining -= improve(puzzle, views[index % views.length], Math.min(remaining, nodes), firstTurns[index]);
+    remaining -= improve(puzzle, views[index % views.length], Math.min(remaining, nodes), firstTurns[index], index % 2 === 1);
+  }
+}
+// A solution is also a chain of intermediate cube states. Resolve a segment
+// between two of those states, then keep it if it shortens the whole path.
+let fragmentBudget = 6500000 + remaining;
+const windows = [[1, 0], [0, 1], [1, 1], [2, 0], [0, 2], [2, 1], [1, 2], [2, 2]];
+for (const [left, right] of windows) {
+  const byLength = puzzles.slice().sort((a, b) => b.best.length - a.best.length);
+  for (const puzzle of byLength) {
+    if (puzzle.best.length <= 14 || fragmentBudget <= 0) continue;
+    const end = puzzle.best.length - right;
+    const section = puzzle.best.slice(left, end);
+    const segment = { best: section, facelets: min2phase.fromScramble(inverse(section).join(" ")) };
+    const limit = Math.min(fragmentBudget, 65000 + 35000 * Math.max(0, puzzle.best.length - 16));
+    fragmentBudget -= improve(segment, views[(left + 2 * right) % views.length], limit);
+    if (segment.best.length >= section.length) continue;
+    const moves = reduceMoves([...puzzle.best.slice(0, left), ...segment.best, ...puzzle.best.slice(end)]);
+    if (moves.length < puzzle.best.length) puzzle.best = moves;
   }
 }
 for (const puzzle of puzzles) {
